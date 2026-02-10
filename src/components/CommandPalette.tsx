@@ -7,8 +7,9 @@
  * @version 1.0.2
  */
 
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useState, useMemo } from 'react';
 import { Command } from 'cmdk';
+import { Project } from '../types';
 import { useStore } from '../context/Store';
 import { Search, Moon, Sun, Clock, Flag, Tag, Settings, Tags, Download, Upload, BarChart3, Layout, Calendar, Briefcase, Archive } from 'lucide-react';
 import { importData } from '../utils/backupUtils';
@@ -20,7 +21,7 @@ import { importData } from '../utils/backupUtils';
 export const CommandPalette: React.FC = () => {
     const [open, setOpen] = useState(false);
     const {
-        filteredProjects: projects,
+        projects: allProjects,
         setActiveProjectId,
         customViews,
         setViewFilter,
@@ -33,6 +34,16 @@ export const CommandPalette: React.FC = () => {
         setActiveWorkspaceId,
         activeWorkspaceId
     } = useStore();
+
+    // Group projects by workspace
+    const projectsByWorkspace = useMemo(() => {
+        const grouped: Record<string, Project[]> = {};
+        allProjects.forEach(p => {
+            if (!grouped[p.workspaceId]) grouped[p.workspaceId] = [];
+            grouped[p.workspaceId].push(p);
+        });
+        return grouped;
+    }, [allProjects]);
 
     // Toggle the menu when ⌘K is pressed
     useEffect(() => {
@@ -186,25 +197,35 @@ export const CommandPalette: React.FC = () => {
                         </div>
                     </Command.Group>
 
-                    {/* Projects */}
-                    {projects.length > 0 && (
-                        <Command.Group className="mb-2">
-                            <div className="px-2 py-1.5 text-[10px] font-bold text-slate-400 uppercase tracking-wider mb-1">Projects</div>
-                            {projects.map(project => (
-                                <Command.Item
-                                    key={project.id}
-                                    onSelect={() => runCommand(() => {
-                                        setActiveProjectId(project.id);
-                                        setViewFilter('project');
-                                    })}
-                                    className="flex items-center px-2 py-2 rounded-lg text-sm text-slate-700 dark:text-slate-300 aria-selected:bg-brand-50 aria-selected:text-brand-700 dark:aria-selected:bg-brand-900/20 dark:aria-selected:text-brand-300 cursor-pointer transition-colors group"
-                                >
-                                    <span className="text-xl mr-3 w-6 text-center">{project.icon}</span>
-                                    <span>{project.name}</span>
-                                </Command.Item>
-                            ))}
-                        </Command.Group>
-                    )}
+                    {/* Projects (Grouped by Workspace) */}
+                    {Object.entries(projectsByWorkspace).map(([wsId, wsProjects]) => {
+                        const workspace = workspaces.find(w => w.id === wsId);
+                        if (!workspace || wsProjects.length === 0) return null;
+
+                        return (
+                            <Command.Group key={wsId} className="mb-2">
+                                <div className="px-2 py-1.5 text-[10px] font-bold text-slate-400 uppercase tracking-wider mb-1">
+                                    {workspace.name}
+                                </div>
+                                {wsProjects.map(project => (
+                                    <Command.Item
+                                        key={project.id}
+                                        onSelect={() => runCommand(() => {
+                                            if (activeWorkspaceId !== project.workspaceId) {
+                                                setActiveWorkspaceId(project.workspaceId);
+                                            }
+                                            setActiveProjectId(project.id);
+                                            setViewFilter('project');
+                                        })}
+                                        className="flex items-center px-2 py-2 rounded-lg text-sm text-slate-700 dark:text-slate-300 aria-selected:bg-brand-50 aria-selected:text-brand-700 dark:aria-selected:bg-brand-900/20 dark:aria-selected:text-brand-300 cursor-pointer transition-colors group"
+                                    >
+                                        <span className="text-xl mr-3 w-6 text-center">{project.icon}</span>
+                                        <span>{project.name}</span>
+                                    </Command.Item>
+                                ))}
+                            </Command.Group>
+                        );
+                    })}
 
                     {/* Filters */}
                     {customViews.length > 0 && (
