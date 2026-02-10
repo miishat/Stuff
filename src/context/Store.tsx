@@ -95,6 +95,7 @@ interface StoreContextType {
     moveTask: (taskId: string, newColumnId: ColumnId) => void;
     deleteTask: (taskId: string) => void;
     addSubtask: (taskId: string, title: string) => void;
+    updateSubtask: (taskId: string, subtaskId: string, title: string) => void;
     toggleSubtask: (taskId: string, subtaskId: string) => void;
     deleteSubtask: (taskId: string, subtaskId: string) => void;
     reorderSubtasks: (taskId: string, fromIndex: number, toIndex: number) => void;
@@ -622,6 +623,20 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
         }));
     }, []);
 
+    const updateSubtask = useCallback((taskId: string, subtaskId: string, title: string) => {
+        setTasks(prev => prev.map(t => {
+            if (t.id === taskId && t.subtasks) {
+                return {
+                    ...t,
+                    subtasks: t.subtasks.map(st =>
+                        st.id === subtaskId ? { ...st, title } : st
+                    )
+                };
+            }
+            return t;
+        }));
+    }, []);
+
     const toggleSubtask = useCallback((taskId: string, subtaskId: string) => {
         setTasks(prev => prev.map(t => {
             if (t.id === taskId && t.subtasks) {
@@ -855,6 +870,7 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
         moveTask,
         deleteTask,
         addSubtask,
+        updateSubtask,
         toggleSubtask,
         deleteSubtask,
         reorderSubtasks,

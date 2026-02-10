@@ -9,10 +9,13 @@
 
 import React, { useEffect, useState, useRef } from 'react';
 import { Priority } from '../types';
-import { X, Calendar, Flag, AlignLeft, Link as LinkIcon, ExternalLink, Tag, Plus, Trash2, CheckSquare, Check, ChevronUp, ChevronDown } from 'lucide-react';
+import { X, Calendar, Flag, AlignLeft, Link as LinkIcon, ExternalLink, Tag, Plus, Trash2, CheckSquare, Check, GripVertical } from 'lucide-react';
 import { useStore } from '../context/Store';
 import { CustomDatePicker } from './CustomDatePicker';
 import { RichTextEditor } from './RichTextEditor';
+import { DndContext, DragEndEvent, closestCenter, PointerSensor, useSensor, useSensors } from '@dnd-kit/core';
+import { SortableContext, verticalListSortingStrategy, useSortable } from '@dnd-kit/sortable';
+import { CSS } from '@dnd-kit/utilities';
 
 /**
  * Props for the TaskDetail component.
@@ -24,11 +27,107 @@ interface TaskDetailProps {
     onClose: () => void;
 }
 
+interface SortableSubtaskItemProps {
+    subtask: { id: string; title: string; completed: boolean };
+    taskId: string;
+    onToggle: (taskId: string, subtaskId: string) => void;
+    onDelete: (taskId: string, subtaskId: string) => void;
+    onUpdate: (taskId: string, subtaskId: string, title: string) => void;
+}
+
+const SortableSubtaskItem: React.FC<SortableSubtaskItemProps> = ({ subtask, taskId, onToggle, onDelete, onUpdate }) => {
+    const {
+        attributes,
+        listeners,
+        setNodeRef,
+        transform,
+        transition,
+        isDragging
+    } = useSortable({ id: subtask.id });
+
+    const style = {
+        transform: CSS.Transform.toString(transform),
+        transition,
+        opacity: isDragging ? 0.5 : 1,
+    };
+
+    const [isEditing, setIsEditing] = useState(false);
+    const [editValue, setEditValue] = useState(subtask.title);
+
+    const handleSave = () => {
+        if (editValue.trim() && editValue.trim() !== subtask.title) {
+            onUpdate(taskId, subtask.id, editValue.trim());
+        } else {
+            setEditValue(subtask.title); // Reset if empty
+        }
+        setIsEditing(false);
+    };
+
+    return (
+        <div
+            ref={setNodeRef}
+            style={style}
+            className="flex items-center gap-2 p-3 bg-slate-50 dark:bg-slate-800/30 rounded-lg border border-slate-100 dark:border-slate-800/50 group"
+        >
+            <button
+                {...attributes}
+                {...listeners}
+                className="p-1 text-slate-400 hover:text-slate-600 dark:hover:text-slate-300 cursor-grab active:cursor-grabbing outline-none"
+            >
+                <GripVertical className="w-4 h-4" />
+            </button>
+
+            <button
+                onClick={() => onToggle(taskId, subtask.id)}
+                className={`flex-shrink-0 w-5 h-5 rounded border-2 flex items-center justify-center transition-all ${subtask.completed
+                    ? 'bg-emerald-500 border-emerald-500 text-white'
+                    : 'border-slate-300 dark:border-slate-600 hover:border-brand-500 dark:hover:border-brand-400'
+                    }`}
+            >
+                {subtask.completed && <Check className="w-3 h-3" />}
+            </button>
+
+            {isEditing ? (
+                <input
+                    autoFocus
+                    type="text"
+                    value={editValue}
+                    onChange={(e) => setEditValue(e.target.value)}
+                    onBlur={handleSave}
+                    onKeyDown={(e) => {
+                        if (e.key === 'Enter') handleSave();
+                        if (e.key === 'Escape') {
+                            setEditValue(subtask.title);
+                            setIsEditing(false);
+                        }
+                    }}
+                    className="flex-1 text-sm bg-white dark:bg-slate-800 border border-brand-500 rounded px-2 py-1 outline-none"
+                />
+            ) : (
+                <span
+                    onDoubleClick={() => setIsEditing(true)}
+                    className={`flex-1 text-sm cursor-text ${subtask.completed ? 'line-through text-slate-400 dark:text-slate-500' : 'text-slate-700 dark:text-slate-300'}`}
+                    title="Double click to edit"
+                >
+                    {subtask.title}
+                </span>
+            )}
+
+            <button
+                onClick={() => onDelete(taskId, subtask.id)}
+                className="opacity-0 group-hover:opacity-100 p-1 hover:bg-red-50 dark:hover:bg-red-900/20 rounded text-slate-400 hover:text-red-500 transition-all"
+            >
+                <Trash2 className="w-4 h-4" />
+            </button>
+        </div>
+    );
+};
+
 /**
  * TaskDetail component - Side panel for viewing and editing task details.
  */
 export const TaskDetail: React.FC<TaskDetailProps> = ({ taskId, onClose }) => {
-    const { tasks, updateTask, deleteTask, projects, openModal, addSubtask, toggleSubtask, deleteSubtask, reorderSubtasks, labels: storeLabels, addLabel: addLabelToStore } = useStore();
+    const { tasks, updateTask, deleteTask, projects, openModal, addSubtask, updateSubtask, toggleSubtask, deleteSubtask, reorderSubtasks, labels: storeLabels, addLabel: addLabelToStore } = useStore();
     const task = tasks.find(t => t.id === taskId);
     const project = projects.find(p => p.id === task?.projectId);
     const [labelInput, setLabelInput] = useState('');
@@ -36,6 +135,27 @@ export const TaskDetail: React.FC<TaskDetailProps> = ({ taskId, onClose }) => {
     const [subtaskInput, setSubtaskInput] = useState('');
     const labelInputRef = useRef<HTMLInputElement>(null);
     const titleInputRef = useRef<HTMLInputElement>(null);
+
+    const sensors = useSensors(
+        useSensor(PointerSensor, {
+            activationConstraint: {
+                distance: 8,
+            },
+        })
+    );
+
+    const handleDragEnd = (event: DragEndEvent) => {
+        const { active, over } = event;
+
+        if (over && active.id !== over.id && task?.subtasks) {
+            const oldIndex = task.subtasks.findIndex((s) => s.id === active.id);
+            const newIndex = task.subtasks.findIndex((s) => s.id === over.id);
+
+            if (oldIndex !== -1 && newIndex !== -1) {
+                reorderSubtasks(taskId!, oldIndex, newIndex);
+            }
+        }
+    };
 
     // Auto-select title for new tasks
     useEffect(() => {
@@ -348,50 +468,27 @@ export const TaskDetail: React.FC<TaskDetailProps> = ({ taskId, onClose }) => {
 
                         {/* Subtask List */}
                         <div className="space-y-2 mb-4">
-                            {(task.subtasks || []).map((subtask, index) => (
-                                <div
-                                    key={subtask.id}
-                                    className="flex items-center gap-2 p-3 bg-slate-50 dark:bg-slate-800/30 rounded-lg border border-slate-100 dark:border-slate-800/50 group"
+                            <DndContext
+                                sensors={sensors}
+                                collisionDetection={closestCenter}
+                                onDragEnd={handleDragEnd}
+                            >
+                                <SortableContext
+                                    items={task.subtasks?.map(s => s.id) || []}
+                                    strategy={verticalListSortingStrategy}
                                 >
-                                    {/* Reorder Buttons */}
-                                    <div className="flex flex-col gap-0.5 opacity-0 group-hover:opacity-100 transition-opacity">
-                                        <button
-                                            onClick={() => index > 0 && reorderSubtasks(taskId!, index, index - 1)}
-                                            disabled={index === 0}
-                                            className="p-0.5 hover:bg-slate-200 dark:hover:bg-slate-700 rounded text-slate-400 hover:text-slate-600 dark:hover:text-slate-300 disabled:opacity-30 disabled:cursor-not-allowed transition-colors"
-                                            title="Move up"
-                                        >
-                                            <ChevronUp className="w-3 h-3" />
-                                        </button>
-                                        <button
-                                            onClick={() => index < (task.subtasks?.length || 0) - 1 && reorderSubtasks(taskId!, index, index + 1)}
-                                            disabled={index === (task.subtasks?.length || 0) - 1}
-                                            className="p-0.5 hover:bg-slate-200 dark:hover:bg-slate-700 rounded text-slate-400 hover:text-slate-600 dark:hover:text-slate-300 disabled:opacity-30 disabled:cursor-not-allowed transition-colors"
-                                            title="Move down"
-                                        >
-                                            <ChevronDown className="w-3 h-3" />
-                                        </button>
-                                    </div>
-                                    <button
-                                        onClick={() => toggleSubtask(taskId!, subtask.id)}
-                                        className={`flex-shrink-0 w-5 h-5 rounded border-2 flex items-center justify-center transition-all ${subtask.completed
-                                            ? 'bg-emerald-500 border-emerald-500 text-white'
-                                            : 'border-slate-300 dark:border-slate-600 hover:border-brand-500 dark:hover:border-brand-400'
-                                            }`}
-                                    >
-                                        {subtask.completed && <Check className="w-3 h-3" />}
-                                    </button>
-                                    <span className={`flex-1 text-sm ${subtask.completed ? 'line-through text-slate-400 dark:text-slate-500' : 'text-slate-700 dark:text-slate-300'}`}>
-                                        {subtask.title}
-                                    </span>
-                                    <button
-                                        onClick={() => deleteSubtask(taskId!, subtask.id)}
-                                        className="opacity-0 group-hover:opacity-100 p-1 hover:bg-red-50 dark:hover:bg-red-900/20 rounded text-slate-400 hover:text-red-500 transition-all"
-                                    >
-                                        <Trash2 className="w-4 h-4" />
-                                    </button>
-                                </div>
-                            ))}
+                                    {(task.subtasks || []).map((subtask) => (
+                                        <SortableSubtaskItem
+                                            key={subtask.id}
+                                            subtask={subtask}
+                                            taskId={taskId}
+                                            onToggle={toggleSubtask}
+                                            onDelete={deleteSubtask}
+                                            onUpdate={updateSubtask}
+                                        />
+                                    ))}
+                                </SortableContext>
+                            </DndContext>
                         </div>
 
                         {/* Add New Subtask */}
