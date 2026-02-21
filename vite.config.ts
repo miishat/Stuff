@@ -21,11 +21,12 @@ export default defineConfig({
                         purpose: 'any maskable'
                     }
                 ],
-                start_url: '/',
+                start_url: '/Stuff/',
+                scope: '/Stuff/',
                 display: 'standalone',
                 background_color: '#0B0F19'
             }
         })
     ],
-    base: './',
+    base: '/Stuff/',
 })
